@@ -631,11 +631,51 @@ code { font-family: var(--f-mono); font-size: 0.78em; color: var(--amber); }
 }
 .impact-card .btn-row { width: 100%; margin-top: 8px; }
 
-/* Mission Complete Overlay */
+/* Mission Complete Overlay + Giant Heart Explosion */
+.complete-overlay {
+  overflow: hidden;
+}
+.heart-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 81;
+}
+.giant-heart-stage {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) scale(0.2);
+  z-index: 82;
+  pointer-events: none;
+  opacity: 0;
+}
+.giant-heart-stage.is-beating {
+  animation: heartDoubleBeat 0.6s cubic-bezier(0.2, 1.35, 0.35, 1) forwards;
+}
+.giant-heart-stage.is-exploding {
+  animation: heartExplode 0.28s ease-out forwards;
+}
+@keyframes heartDoubleBeat {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.18); }
+  28% { opacity: 1; transform: translate(-50%, -50%) scale(1.22); }
+  48% { opacity: 1; transform: translate(-50%, -50%) scale(0.92); }
+  76% { opacity: 1; transform: translate(-50%, -50%) scale(1.32); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1.14); }
+}
+@keyframes heartExplode {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1.14); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.95); }
+}
+
 .complete-card {
+  position: relative;
+  z-index: 83;
   width: 100%;
   max-width: 390px;
-  background: #121c18;
+  background: rgba(18, 28, 24, 0.94);
   border: 2px solid var(--mint);
   padding: 26px 20px;
   text-align: center;
@@ -643,7 +683,16 @@ code { font-family: var(--f-mono); font-size: 0.78em; color: var(--amber); }
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  animation: slamIn 0.36s cubic-bezier(0.18, 1.25, 0.32, 1);
+  opacity: 0;
+  transform: scale(0.86) translateY(16px);
+  pointer-events: none;
+  transition: opacity 0.32s ease, transform 0.36s cubic-bezier(0.18, 1.28, 0.32, 1);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.72);
+}
+.complete-card.is-revealed {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
 }
 .complete-card h2 {
   margin: 0;
@@ -660,12 +709,52 @@ code { font-family: var(--f-mono); font-size: 0.78em; color: var(--amber); }
   border: 2px solid var(--ivory);
 }
 
+/* Random Couple Code Box */
+.code-box {
+  background: #100d12;
+  border: 1.5px solid var(--amber);
+  padding: 14px 12px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.code-display {
+  font-family: var(--f-mono);
+  font-size: 1.45rem;
+  letter-spacing: 0.12em;
+  color: var(--amber);
+  user-select: all;
+}
+.code-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.mini-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ivory);
+  font-family: var(--f-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.mini-btn:hover { border-color: var(--amber); }
+.invite-row div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .toast {
   position: fixed;
   left: 50%;
   bottom: 78px;
   transform: translateX(-50%);
-  z-index: 90;
+  z-index: 95;
   background: #241e26;
   border: 1px solid var(--amber);
   padding: 9px 14px;

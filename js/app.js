@@ -1,11 +1,14 @@
-import { MissionStore, saveSupabaseConfig, clearSupabaseConfig } from './store.js';
+import { MissionStore, saveSupabaseConfig, clearSupabaseConfig, generateCoupleCode, formatCode } from './store.js';
 import { soundFx } from './sound-fx.js';
 import { icons, crestEmblemSvg, missionCompleteStampSvg, impactBannerIconSvg } from './illustrations.js';
+import { giantHeartSvg, launchHeartCelebration } from './heart-fx.js';
 
 const el = (id) => document.getElementById(id);
 
 let currentTab = 'active';
 let authMode = 'login';
+let roomTab = 'create';
+let generatedCode = generateCoupleCode();
 let activeProofMissionId = null;
 let selectedProofFile = null;
 let impactMissionId = null;
@@ -13,6 +16,7 @@ let seenNewIds = new Set();
 let seenCompletedIds = new Set();
 let initialLoadDone = false;
 let toastTimer = null;
+let stopHeartFx = null;
 
 function esc(s) {
   return String(s || '')
@@ -29,6 +33,15 @@ function showToast(msg) {
   toastTimer = setTimeout(() => (el('toast').hidden = true), 2600);
 }
 
+async function copyText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(label);
+  } catch {
+    showToast('Copie manualmente o código exibido.');
+  }
+}
+
 function fmtDate(iso) {
   if (!iso) return '';
   const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso);
@@ -36,9 +49,18 @@ function fmtDate(iso) {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
-const store = new MissionStore((reason) => {
-  renderAll(reason);
-});
+const store = new MissionStore(
+  (reason) => renderAll(reason),
+  (connected, total) => {
+    const dot = el('syncDot');
+    const sub = el('barSub');
+    if (!store.isRelay() || !store.user) return;
+    dot.classList.toggle('live', connected > 0);
+    sub.textContent = connected > 0
+      ? `Online · ${connected}/${total} servidores`
+      : 'Reconectando...';
+  }
+);
 
 function mountStaticIcons() {
   el('authEmblem').innerHTML = crestEmblemSvg();
@@ -49,6 +71,8 @@ function mountStaticIcons() {
   el('photoIcon').innerHTML = icons.camera;
   el('impactIcon').innerHTML = impactBannerIconSvg();
   el('completeStamp').innerHTML = missionCompleteStampSvg();
+  el('giantHeartStage').innerHTML = giantHeartSvg();
+  el('generatedCodeText').textContent = generatedCode;
   updateSoundIcon();
 }
 
@@ -65,6 +89,16 @@ function switchTab(tab) {
   el('viewCouple').classList.toggle('active', tab === 'couple');
 }
 
+function switchRoomTab(mode) {
+  roomTab = mode;
+  document.querySelectorAll('[data-room-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.roomTab === mode);
+  });
+  el('relayCreateForm').hidden = mode !== 'create';
+  el('relayJoinForm').hidden = mode !== 'join';
+  el('authError').hidden = true;
+}
+
 function herPhrase() {
   return `${store.getHerName()} vai gostar se você fizer isso`;
 }
@@ -74,15 +108,16 @@ function renderAuth() {
   const loggedIn = Boolean(store.user);
   const needsRoom = isSb && loggedIn && !store.couple;
 
-  el('authModeBanner').classList.toggle('live', isSb);
+  el('authModeBanner').classList.toggle('live', true);
   el('authModeBanner').textContent = isSb
     ? 'Supabase conectado — sincronização real entre os 2 celulares'
-    : 'Modo teste local (este navegador) — configure o Supabase quando quiser';
+    : 'Sincronização criptografada ponta a ponta · pronta para 2 celulares';
 
+  el('relayAuthWrap').hidden = isSb;
   el('supabaseAuthForm').hidden = !isSb || loggedIn;
   el('supabaseRoomBox').hidden = !needsRoom;
-  el('localAuthForm').hidden = isSb;
   el('btnOpenSupabaseFromAuth').hidden = isSb;
+  el('generatedCodeText').textContent = generatedCode;
 }
 
 function checkIncomingOverlays(reason) {
@@ -109,7 +144,7 @@ function checkIncomingOverlays(reason) {
     }
   }
 
-  // Missão confirmada -> tela "MISSÃO CUMPRIDA" para ambos quando muda
+  // Missão confirmada -> coração gigante + explosão de coraçõezinhos + "MISSÃO CUMPRIDA"
   if (reason === 'confirmed' || (initialLoadDone && reason === 'remote')) {
     const finished = store.missions.find((m) => m.status === 'concluida' && !seenCompletedIds.has(m.id));
     if (finished) {
@@ -118,10 +153,20 @@ function checkIncomingOverlays(reason) {
     }
   }
 
-  if (!initialLoadDone) {
+  if (!initialLoadDone && (reason === 'init' || reason === 'auth')) {
     store.missions.filter((m) => m.status === 'concluida').forEach((m) => seenCompletedIds.add(m.id));
     initialLoadDone = true;
   }
+}
+
+function triggerHeartExplosion() {
+  stopHeartFx?.();
+  soundFx.playMissionComplete();
+  stopHeartFx = launchHeartCelebration(
+    el('heartBurstCanvas'),
+    el('giantHeartStage'),
+    el('completeCard')
+  );
 }
 
 function openCompleteOverlay(mission) {
@@ -133,7 +178,7 @@ function openCompleteOverlay(mission) {
     el('completePhoto').hidden = true;
   }
   el('completeOverlay').hidden = false;
-  soundFx.playMissionComplete();
+  triggerHeartExplosion();
 }
 
 function renderActiveMissions() {
@@ -238,8 +283,8 @@ function renderHistory() {
 function renderCoupleSettings() {
   const isSb = store.isSupabase();
   el('coupleModeText').textContent = isSb
-    ? 'Sincronizado em tempo real via Supabase (RLS para 2 contas)'
-    : 'Modo teste local — sincroniza abas deste navegador';
+    ? 'Sincronizado via Supabase (RLS para 2 contas)'
+    : 'Sincronizado ponta a ponta (AES-256-GCM) pelo código';
   el('roomCodeVal').textContent = store.couple?.invite_code || '—';
   el('setHerName').value = store.getHerName();
   el('setHisName').value = store.getHisName();
@@ -260,9 +305,16 @@ function renderAll(reason = 'init') {
 
   const isSb = store.isSupabase();
   const role = store.getRole();
-  el('syncDot').classList.toggle('live', isSb);
-  el('barSub').textContent = isSb ? 'Supabase ao vivo' : 'Teste local';
-  el('roleChip' in el ? 'roleChip' : 'btnRoleTag').textContent = role === 'ela'
+  if (isSb) {
+    el('syncDot').classList.add('live');
+    el('barSub').textContent = 'Supabase ao vivo';
+  } else {
+    el('syncDot').classList.toggle('live', store.connectedRelays > 0);
+    el('barSub').textContent = store.connectedRelays > 0
+      ? `Online · ${store.connectedRelays}/4 servidores`
+      : 'Conectando...';
+  }
+  el('btnRoleTag').textContent = role === 'ela'
     ? store.getHerName().toUpperCase()
     : store.getHisName().toUpperCase();
   el('previewPhrase').textContent = `"${herPhrase()}"`;
@@ -274,30 +326,67 @@ function renderAll(reason = 'init') {
 }
 
 function bindEvents() {
-  // Alternar aba login / criar conta no Supabase
-  document.querySelectorAll('.seg-tab').forEach((btn) => {
+  // Tabs da tela de código
+  document.querySelectorAll('[data-room-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchRoomTab(btn.dataset.roomTab));
+  });
+
+  el('btnRegenCode').addEventListener('click', () => {
+    generatedCode = generateCoupleCode();
+    el('generatedCodeText').textContent = generatedCode;
+    soundFx.playClick();
+  });
+
+  el('btnCopyCreateLink').addEventListener('click', () => {
+    const base = `${location.origin}${location.pathname}`;
+    copyText(`${base}?sala=${encodeURIComponent(generatedCode)}`, 'Link de convite copiado!');
+  });
+
+  el('joinCodeInput').addEventListener('input', (e) => {
+    e.target.value = formatCode(e.target.value);
+  });
+
+  el('relayCreateForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    el('authError').hidden = true;
+    const role = document.querySelector('input[name="createRole"]:checked')?.value || 'ela';
+    const name = el('createNameInput').value.trim();
+    const res = await store.createRelayRoom(role, name, generatedCode);
+    if (!res.ok) {
+      el('authError').textContent = res.error;
+      el('authError').hidden = false;
+      return;
+    }
+    showToast(`Sala criada: ${res.code}`);
+    switchTab(role === 'ela' ? 'new' : 'active');
+  });
+
+  el('relayJoinForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    el('authError').hidden = true;
+    const btn = el('btnJoinSubmit');
+    btn.disabled = true;
+    btn.textContent = 'Conectando...';
+    const role = document.querySelector('input[name="joinRole"]:checked')?.value || 'ele';
+    const res = await store.joinRelayRoom(el('joinCodeInput').value, role, el('joinNameInput').value);
+    btn.disabled = false;
+    btn.textContent = 'Entrar na sala';
+    if (!res.ok) {
+      el('authError').textContent = res.error;
+      el('authError').hidden = false;
+      return;
+    }
+    showToast(`Entrou na sala ${res.code}`);
+    switchTab('active');
+  });
+
+  // Supabase auth tabs
+  document.querySelectorAll('.seg-tab[data-auth-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       authMode = btn.dataset.authMode;
-      document.querySelectorAll('.seg-tab').forEach((b) => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.seg-tab[data-auth-mode]').forEach((b) => b.classList.toggle('active', b === btn));
       el('btnSbAuth').textContent = authMode === 'signup' ? 'Criar conta' : 'Entrar';
     });
-  });
-
-  // Trocar label do nome no login local
-  document.querySelectorAll('input[name="localRole"]').forEach((r) => {
-    r.addEventListener('change', () => {
-      const isEla = r.value === 'ela';
-      el('localNameLabel').textContent = isEla ? 'Nome dela' : 'Nome dele';
-      el('localNameInput').placeholder = isEla ? 'Ex.: Clara' : 'Ex.: Lucas';
-    });
-  });
-
-  el('localAuthForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const role = document.querySelector('input[name="localRole"]:checked')?.value || 'ela';
-    const name = el('localNameInput').value.trim() || (role === 'ela' ? 'Clara' : 'Lucas');
-    await store.signInLocal(role, name);
-    switchTab('active');
   });
 
   el('supabaseAuthForm').addEventListener('submit', async (e) => {
@@ -326,7 +415,7 @@ function bindEvents() {
     }
   });
 
-  // Bottom navigation
+  // Navegação inferior
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       soundFx.playClick();
@@ -357,7 +446,7 @@ function bindEvents() {
     switchTab('active');
   });
 
-  // Ações nas missões (delegação)
+  // Ações nas missões
   document.body.addEventListener('click', async (e) => {
     const zoomEl = e.target.closest('[data-zoom]');
     if (zoomEl) {
@@ -427,13 +516,23 @@ function bindEvents() {
       showToast('Missão aceita!');
     }
   });
+  el('btnReplayHearts').addEventListener('click', () => triggerHeartExplosion());
   el('btnCompleteOk').addEventListener('click', () => {
+    stopHeartFx?.();
+    stopHeartFx = null;
     el('completeOverlay').hidden = true;
     switchTab('history');
   });
   el('btnCloseZoom').addEventListener('click', () => (el('photoZoomModal').hidden = true));
 
-  // Configurações do casal e Supabase
+  // Compartilhar código e link de convite
+  el('btnCopyRoomCode').addEventListener('click', () => {
+    copyText(store.couple?.invite_code || '', 'Código copiado!');
+  });
+  el('btnCopyInviteLink').addEventListener('click', () => {
+    copyText(store.getInviteUrl(), 'Link de convite copiado!');
+  });
+
   el('btnSaveNames').addEventListener('click', async () => {
     await store.updateNames(el('setHerName').value, el('setHisName').value);
     showToast('Nomes atualizados');
@@ -457,16 +556,29 @@ function bindEvents() {
   });
 
   el('btnLogout').addEventListener('click', async () => {
+    stopHeartFx?.();
     await store.signOut();
     initialLoadDone = false;
+    seenNewIds.clear();
+    seenCompletedIds.clear();
   });
 }
 
 async function main() {
   mountStaticIcons();
   bindEvents();
+
+  // Auto-preenche código se o link veio com ?sala=XXXX
+  const params = new URLSearchParams(location.search);
+  const urlCode = params.get('sala');
+  if (urlCode) {
+    el('joinCodeInput').value = formatCode(urlCode);
+    switchRoomTab('join');
+  }
+
   await store.init();
   renderAll('init');
+
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }

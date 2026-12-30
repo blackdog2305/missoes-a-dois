@@ -39,7 +39,6 @@ class SoundFx {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Sub impact
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
     sub.type = 'sine';
@@ -52,7 +51,6 @@ class SoundFx {
     sub.start(now);
     sub.stop(now + 0.48);
 
-    // Rising brass/chime interval
     [293.66, 369.99, 440.0].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -72,25 +70,54 @@ class SoundFx {
     });
   }
 
-  // Fanfarra quente e curta ao confirmar "MISSÃO CUMPRIDA"
+  // Batimento duplo -> estouro brilhante em 600ms -> acorde comemorativo
   playMissionComplete() {
     const ctx = this._ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const notes = [261.63, 329.63, 392.0, 523.25];
-    notes.forEach((freq, i) => {
-      const t = now + i * 0.09;
+
+    // Batida dupla do coração (0ms e 280ms)
+    [0, 0.28].forEach((offset, idx) => {
+      const th = ctx.createOscillator();
+      const tg = ctx.createGain();
+      th.type = 'sine';
+      th.frequency.setValueAtTime(idx === 0 ? 115 : 132, now + offset);
+      th.frequency.exponentialRampToValueAtTime(46, now + offset + 0.16);
+      tg.gain.setValueAtTime(0.24, now + offset);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.2);
+      th.connect(tg);
+      tg.connect(ctx.destination);
+      th.start(now + offset);
+      th.stop(now + offset + 0.22);
+    });
+
+    // Pop suave no momento da explosão (600ms)
+    const burst = ctx.createOscillator();
+    const bg = ctx.createGain();
+    burst.type = 'triangle';
+    burst.frequency.setValueAtTime(220, now + 0.6);
+    burst.frequency.exponentialRampToValueAtTime(760, now + 0.72);
+    bg.gain.setValueAtTime(0.16, now + 0.6);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+    burst.connect(bg);
+    bg.connect(ctx.destination);
+    burst.start(now + 0.6);
+    burst.stop(now + 0.8);
+
+    // Acorde major 9th alegre
+    [523.25, 659.25, 783.99, 987.77, 1174.66].forEach((freq, i) => {
+      const t = now + 0.62 + i * 0.055;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, t);
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.14, t + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 1.05);
       osc.connect(g);
       g.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.9);
+      osc.stop(t + 1.1);
     });
   }
 }

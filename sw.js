@@ -1,4 +1,4 @@
-const CACHE = 'missoes-a-dois-v1';
+const CACHE = 'missoes-a-dois-v2';
 const CORE = [
   './',
   './index.html',
@@ -10,6 +10,8 @@ const CORE = [
   './assets/bg-missao-2.webp',
   './js/sound-fx.js',
   './js/illustrations.js',
+  './js/relay-sync.js',
+  './js/heart-fx.js',
   './js/store.js',
   './js/app.js'
 ];
