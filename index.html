@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#121014" />
+  <title>Missões a Dois</title>
+  <meta name="description" content="Missões do casal com foto de prova, histórico de concluídas e sincronização entre dois celulares." />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="bg-art" aria-hidden="true"></div>
+  <div class="bg-scrim" aria-hidden="true"></div>
+
+  <!-- Tela de Acesso / Sala do Casal -->
+  <main class="auth-shell" id="authScreen">
+    <section class="auth-panel">
+      <div class="auth-emblem" id="authEmblem"></div>
+      <h1 class="auth-title">MISSÕES <span>A DOIS</span></h1>
+      <p class="auth-lead">Acesso exclusivo para vocês dois. Entre para criar, aceitar e confirmar missões com foto.</p>
+
+      <div class="mode-banner" id="authModeBanner"></div>
+
+      <!-- Supabase real login -->
+      <form id="supabaseAuthForm" class="stack" hidden>
+        <div class="seg-tabs">
+          <button type="button" class="seg-tab active" data-auth-mode="login">Entrar</button>
+          <button type="button" class="seg-tab" data-auth-mode="signup">Criar conta</button>
+        </div>
+        <label class="field">
+          <span>E-mail</span>
+          <input type="email" id="sbEmail" required placeholder="voce@exemplo.com" />
+        </label>
+        <label class="field">
+          <span>Senha</span>
+          <input type="password" id="sbPass" required minlength="6" placeholder="mínimo 6 caracteres" />
+        </label>
+        <button type="submit" class="btn-primary" id="btnSbAuth">Entrar</button>
+      </form>
+
+      <!-- Supabase room setup (criar ou entrar com código) -->
+      <div id="supabaseRoomBox" class="stack" hidden>
+        <p class="small-note">Conecte as duas contas na mesma sala usando um código único.</p>
+        <label class="field">
+          <span>Seu nome</span>
+          <input type="text" id="sbDisplayName" placeholder="Ex.: Clara ou Lucas" />
+        </label>
+        <button type="button" class="btn-primary" id="btnCreateRoom">Criar sala (sou ela)</button>
+        <div class="divider"><span>ou</span></div>
+        <div class="inline-join">
+          <input type="text" id="sbInviteCode" maxlength="8" placeholder="Código" />
+          <button type="button" class="btn-secondary" id="btnJoinRoom">Entrar na sala</button>
+        </div>
+      </div>
+
+      <!-- Teste local (2 contas no mesmo navegador) -->
+      <form id="localAuthForm" class="stack">
+        <div class="role-pick">
+          <label class="role-opt">
+            <input type="radio" name="localRole" value="ela" checked />
+            <span><strong>Ela</strong><small>Cria e confirma</small></span>
+          </label>
+          <label class="role-opt">
+            <input type="radio" name="localRole" value="ele" />
+            <span><strong>Ele</strong><small>Aceita e cumpre</small></span>
+          </label>
+        </div>
+        <label class="field">
+          <span id="localNameLabel">Nome dela</span>
+          <input type="text" id="localNameInput" maxlength="24" placeholder="Ex.: Clara" />
+        </label>
+        <button type="submit" class="btn-primary">Entrar agora</button>
+      </form>
+
+      <p class="error-line" id="authError" hidden></p>
+
+      <button type="button" class="link-btn" id="btnOpenSupabaseFromAuth">Configurar Supabase para sincronizar 2 celulares</button>
+    </section>
+  </main>
+
+  <!-- App Principal -->
+  <div class="app-shell" id="appScreen" hidden>
+    <header class="app-bar">
+      <div class="bar-left">
+        <span class="status-dot" id="syncDot"></span>
+        <div>
+          <strong class="bar-title" id="barTitle">MISSÕES A DOIS</strong>
+          <span class="bar-sub" id="barSub">Modo local</span>
+        </div>
+      </div>
+      <div class="bar-actions">
+        <button type="button" class="icon-key" id="btnToggleSound" aria-label="Som ligado ou desligado"></button>
+        <button type="button" class="role-chip" id="btnRoleTag">ELA</button>
+      </div>
+    </header>
+
+    <main class="view-container">
+      <!-- Aba Ativas -->
+      <section class="view active" id="viewActive">
+        <div class="hero-strip">
+          <img src="./assets/bg-missao-2.webp" alt="Clima da dupla" />
+          <div class="hero-strip-text">
+            <span class="mono-kicker" id="heroKicker">QUADRO DO CASAL</span>
+            <h2 id="heroHeadline">Nenhuma missão aberta ainda</h2>
+          </div>
+        </div>
+        <div id="activeList" class="mission-stack"></div>
+      </section>
+
+      <!-- Aba Nova Missão -->
+      <section class="view" id="viewNew">
+        <div class="panel-head">
+          <h2>NOVA MISSÃO</h2>
+          <p id="newHint">Defina título, detalhes e prazo opcional.</p>
+        </div>
+        <form id="newMissionForm" class="dossier-form">
+          <label class="field">
+            <span>Título da missão</span>
+            <input type="text" id="mTitle" maxlength="100" required placeholder="Ex.: Trazer sorvete de pistache" />
+          </label>
+          <label class="field">
+            <span>Detalhes (opcional)</span>
+            <textarea id="mDetails" rows="3" maxlength="400" placeholder="Ex.: Na volta do trabalho, passa na sorveteria da esquina."></textarea>
+          </label>
+          <label class="field">
+            <span>Prazo (opcional)</span>
+            <input type="date" id="mDueDate" />
+          </label>
+          <button type="submit" class="btn-primary full">Enviar missão</button>
+        </form>
+        <div class="example-note">
+          <span class="mono-kicker">COMO VAI APARECER PARA ELE</span>
+          <p id="previewPhrase">"Ela vai gostar se você fizer isso"</p>
+        </div>
+      </section>
+
+      <!-- Aba Histórico -->
+      <section class="view" id="viewHistory">
+        <div class="panel-head">
+          <h2>HISTÓRICO</h2>
+          <p id="historyCount">0 missões concluídas</p>
+        </div>
+        <div id="historyList" class="history-grid"></div>
+      </section>
+
+      <!-- Aba Casal / Ajustes -->
+      <section class="view" id="viewCouple">
+        <div class="panel-head">
+          <h2>CASAL &amp; CONEXÃO</h2>
+          <p id="coupleModeText">Sincronização</p>
+        </div>
+        <div class="settings-block">
+          <div class="invite-row">
+            <span>Código da sala</span>
+            <strong id="roomCodeVal">NOIS26</strong>
+          </div>
+          <label class="field">
+            <span>Nome dela</span>
+            <input type="text" id="setHerName" maxlength="24" />
+          </label>
+          <label class="field">
+            <span>Nome dele</span>
+            <input type="text" id="setHisName" maxlength="24" />
+          </label>
+          <button type="button" class="btn-secondary full" id="btnSaveNames">Salvar nomes</button>
+        </div>
+
+        <div class="settings-block">
+          <h3 class="block-title">Sincronizar 2 celulares (Supabase grátis)</h3>
+          <p class="small-note">Crie um projeto no Supabase, rode <code>supabase/schema.sql</code> no SQL Editor e cole os dois campos públicos abaixo.</p>
+          <label class="field">
+            <span>Supabase URL</span>
+            <input type="url" id="cfgSbUrl" placeholder="https://seuprojeto.supabase.co" />
+          </label>
+          <label class="field">
+            <span>Anon / Publishable Key</span>
+            <input type="text" id="cfgSbKey" placeholder="eyJhbGciOi..." />
+          </label>
+          <div class="btn-row">
+            <button type="button" class="btn-primary" id="btnSaveSb">Salvar e reconectar</button>
+            <button type="button" class="btn-ghost" id="btnClearSb">Voltar ao local</button>
+          </div>
+        </div>
+
+        <button type="button" class="btn-danger full" id="btnLogout">Sair da conta</button>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Navegação principal">
+      <button type="button" class="nav-btn active" data-tab="active"><span id="navIconActive"></span><small>Ativas</small></button>
+      <button type="button" class="nav-btn" data-tab="new"><span id="navIconNew"></span><small>Nova</small></button>
+      <button type="button" class="nav-btn" data-tab="history"><span id="navIconHistory"></span><small>Histórico</small></button>
+      <button type="button" class="nav-btn" data-tab="couple"><span id="navIconCouple"></span><small>Casal</small></button>
+    </nav>
+  </div>
+
+  <!-- Modal de Concluir Missão (com foto de prova opcional) -->
+  <div class="modal" id="proofModal" hidden role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3>Enviar conclusão</h3>
+      <p class="small-note">Anexe uma foto como prova se quiser, depois ela confirma.</p>
+      <label class="photo-drop" for="proofFile">
+        <span id="photoIcon"></span>
+        <span id="photoLabel">Escolher foto ou abrir câmera</span>
+        <input type="file" id="proofFile" accept="image/*" capture="environment" hidden />
+      </label>
+      <img id="proofPreview" class="proof-preview" alt="Prévia da foto" hidden />
+      <label class="field">
+        <span>Recado curto (opcional)</span>
+        <input type="text" id="proofNote" maxlength="140" placeholder="Ex.: Já está no freezer!" />
+      </label>
+      <div class="btn-row">
+        <button type="button" class="btn-ghost" id="btnCancelProof">Cancelar</button>
+        <button type="button" class="btn-primary" id="btnSubmitProof">Marcar concluída</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Overlay de Impacto: Missão Nova -->
+  <div class="impact-overlay" id="impactOverlay" hidden>
+    <div class="impact-card">
+      <div id="impactIcon"></div>
+      <span class="impact-kicker" id="impactPhrase">Ela vai gostar se você fizer isso</span>
+      <h2 id="impactTitle">Missão nova</h2>
+      <p id="impactDetails"></p>
+      <div class="impact-due" id="impactDue" hidden></div>
+      <div class="btn-row">
+        <button type="button" class="btn-ghost" id="btnImpactClose">Ver depois</button>
+        <button type="button" class="btn-primary" id="btnImpactAccept">Aceitar missão</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Overlay Tela "MISSÃO CUMPRIDA" -->
+  <div class="complete-overlay" id="completeOverlay" hidden>
+    <div class="complete-card">
+      <div id="completeStamp"></div>
+      <h2>MISSÃO CUMPRIDA</h2>
+      <p id="completeTitle"></p>
+      <img id="completePhoto" class="complete-photo" alt="Foto de prova" hidden />
+      <button type="button" class="btn-primary" id="btnCompleteOk">Continuar</button>
+    </div>
+  </div>
+
+  <!-- Modal Zoom da Foto -->
+  <div class="modal" id="photoZoomModal" hidden>
+    <div class="modal-box zoom-box">
+      <img id="zoomImg" alt="Foto de prova ampliada" />
+      <button type="button" class="btn-secondary full" id="btnCloseZoom">Fechar</button>
+    </div>
+  </div>
+
+  <!-- Modal Rápido Supabase (chamado da tela de login) -->
+  <div class="modal" id="sbSetupModal" hidden>
+    <div class="modal-box">
+      <h3>Configurar Supabase</h3>
+      <p class="small-note">Para sincronizar dois celulares diferentes pela internet, cole os dados públicos do seu projeto gratuito.</p>
+      <label class="field">
+        <span>Supabase URL</span>
+        <input type="url" id="modalSbUrl" placeholder="https://seuprojeto.supabase.co" />
+      </label>
+      <label class="field">
+        <span>Anon / Publishable Key</span>
+        <input type="text" id="modalSbKey" placeholder="eyJhbGciOi..." />
+      </label>
+      <div class="btn-row">
+        <button type="button" class="btn-ghost" id="btnCloseSbModal">Fechar</button>
+        <button type="button" class="btn-primary" id="btnSaveSbModal">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden role="status"></div>
+
+  <script src="./config.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
