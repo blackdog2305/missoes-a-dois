@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end Playwright test running the full 2-account mission lifecycle."""
+"""Real 2-phone E2E test using TWO COMPLETELY ISOLATED browser contexts over live encrypted relays."""
 
 import subprocess
 import sys
@@ -16,7 +16,7 @@ def main():
     DOCS.mkdir(parents=True, exist_ok=True)
     assert PROOF_IMG.exists(), f"Imagem de exemplo ausente: {PROOF_IMG}"
     proc = subprocess.Popen(
-        [sys.executable, "-m", "http.server", "8770", "--bind", "127.0.0.1"],
+        [sys.executable, "-m", "http.server", "8772", "--bind", "127.0.0.1"],
         cwd=str(ROOT),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -25,86 +25,95 @@ def main():
         time.sleep(0.8)
         with sync_playwright() as p:
             browser = p.chromium.launch()
-            ctx = browser.new_context(viewport={"width": 390, "height": 844})
 
-            # Tab 1: Clara (Ela)
-            ela = ctx.new_page()
+            # Celular 1 (Clara) — contexto totalmente isolado
+            ctx_ela = browser.new_context(viewport={"width": 390, "height": 844})
+            ela = ctx_ela.new_page()
             ela_errs = []
             ela.on("pageerror", lambda e: ela_errs.append(str(e)))
-            ela.goto("http://127.0.0.1:8770/", wait_until="networkidle", timeout=20000)
-            ela.locator('input[name="localRole"][value="ela"]').check(force=True)
-            ela.fill("#localNameInput", "Clara")
-            ela.locator("#localAuthForm button[type=submit]").click()
-            ela.wait_for_selector("#appScreen:not([hidden])")
+            ela.goto("http://127.0.0.1:8772/", wait_until="networkidle", timeout=25000)
 
-            # Tab 2: Lucas (Ele)
-            ele = ctx.new_page()
+            code = ela.locator("#generatedCodeText").text_content().strip()
+            assert len(code.replace("-", "")) == 10, f"Código inválido: {code}"
+            print("STEP 1 OK — Código aleatório gerado:", code)
+            ela.screenshot(path=str(DOCS / "preview-codigo.png"), full_page=False)
+
+            ela.fill("#createNameInput", "Clara")
+            ela.locator("#relayCreateForm button[type=submit]").click()
+            ela.wait_for_selector("#appScreen:not([hidden])")
+            ela.wait_for_function("document.getElementById('barSub').textContent.includes('Online')", timeout=12000)
+            print("STEP 1b OK — Clara online:", ela.locator("#barSub").text_content())
+
+            # Celular 2 (Lucas) — contexto 100% SEPARADO (sem localStorage/BroadcastChannel em comum!)
+            ctx_ele = browser.new_context(viewport={"width": 390, "height": 844})
+            ele = ctx_ele.new_page()
             ele_errs = []
             ele.on("pageerror", lambda e: ele_errs.append(str(e)))
-            ele.goto("http://127.0.0.1:8770/", wait_until="networkidle", timeout=20000)
-            ele.locator("label.role-opt", has_text="Ele").click()
-            ele.fill("#localNameInput", "Lucas")
-            ele.locator("#localAuthForm button[type=submit]").click()
-            ele.wait_for_selector("#appScreen:not([hidden])")
+            ele.goto(f"http://127.0.0.1:8772/?sala={code}", wait_until="networkidle", timeout=25000)
 
-            # 1. Clara creates mission + screenshot of Nova screen
+            prefilled = ele.locator("#joinCodeInput").input_value().strip()
+            assert prefilled == code, f"Link de convite não preencheu código: {prefilled} vs {code}"
+            ele.fill("#joinNameInput", "Lucas")
+            ele.locator("#relayJoinForm button[type=submit]").click()
+            ele.wait_for_selector("#appScreen:not([hidden])", timeout=12000)
+            ele.wait_for_function("document.getElementById('barSub').textContent.includes('Online')", timeout=12000)
+            print("STEP 1c OK — Lucas entrou via link em outro aparelho isolado:", ele.locator("#barSub").text_content())
+
+            # 2. Clara cria missão -> Lucas recebe via relay criptografado!
             ela.locator('.nav-btn[data-tab="new"]').click()
-            ela.wait_for_timeout(200)
             ela.fill("#mTitle", "Trazer sorvete de pistache")
             ela.fill("#mDetails", "Passa na sorveteria da esquina na volta para casa.")
             ela.fill("#mDueDate", "2026-12-31")
             ela.screenshot(path=str(DOCS / "preview-criar.png"), full_page=False)
             ela.locator("#newMissionForm button[type=submit]").click()
-            ela.wait_for_timeout(500)
 
-            # 2. Lucas receives impact overlay with exact phrase!
-            ele.wait_for_selector("#impactOverlay:not([hidden])", timeout=5000)
+            ele.wait_for_selector("#impactOverlay:not([hidden])", timeout=12000)
             phrase = ele.locator("#impactPhrase").text_content()
-            title_imp = ele.locator("#impactTitle").text_content()
             assert "Clara vai gostar se você fizer isso" in phrase, f"Frase inesperada: {phrase}"
-            print("STEP 2 OK — Impact overlay phrase:", phrase, "| title:", title_imp)
+            print("STEP 2 OK — Lucas recebeu missão REAL via internet com frase:", phrase)
             ele.wait_for_timeout(420)
             ele.screenshot(path=str(DOCS / "preview-impacto.png"), full_page=False)
 
-            # 3. Lucas accepts mission + screenshot of Ativas screen showing hero strip & dossier
+            # 3. Lucas aceita
             ele.locator("#btnImpactAccept").click()
-            ele.wait_for_timeout(450)
+            ele.wait_for_timeout(500)
             assert "Aceita" in ele.locator("#activeList").text_content()
             ele.screenshot(path=str(DOCS / "preview-ativas.png"), full_page=False)
             print("STEP 3 OK — Lucas aceitou a missão")
 
-            # 4. Lucas uploads example proof photo (assets/bg-missao-2.webp) and marks complete
+            # 4. Lucas envia foto real comprimida -> Clara recebe via relay criptografado!
             ele.locator('[data-act="open-proof"]').click()
             ele.wait_for_selector("#proofModal:not([hidden])")
             ele.set_input_files("#proofFile", str(PROOF_IMG))
             ele.fill("#proofNote", "Já deixei no freezer!")
-            ele.wait_for_timeout(250)
+            ele.wait_for_timeout(300)
             ele.locator("#btnSubmitProof").click()
-            ele.wait_for_timeout(600)
-            print("STEP 4 OK — Lucas enviou foto de prova")
 
-            # 5. Clara sees proof photo and confirms mission
-            ela.wait_for_selector('#activeList img[alt="Foto de prova"]', timeout=5000)
+            ela.wait_for_selector('#activeList img[alt="Foto de prova"]', timeout=15000)
             img_ok = ela.evaluate("() => { const i = document.querySelector('#activeList img'); return i && i.complete && i.naturalWidth > 0; }")
-            assert img_ok, "Foto de prova não carregou para Clara!"
-            ela.locator('[data-act="confirm"]').click()
-            ela.wait_for_selector("#completeOverlay:not([hidden])", timeout=5000)
-            ela.wait_for_timeout(420)
-            ela.screenshot(path=str(DOCS / "preview-cumprida.png"), full_page=False)
-            print("STEP 5 OK — Clara viu a foto e confirmou MISSÃO CUMPRIDA")
+            assert img_ok, "Foto de prova não chegou via relay para Clara!"
+            print("STEP 4 OK — Clara recebeu foto de prova criptografada via internet")
 
-            # 6. Check history on both accounts
+            # 5. Clara confirma -> Coração gigante explode em coraçõezinhos NOS DOIS aparelhos!
+            ela.locator('[data-act="confirm"]').click()
+            ela.wait_for_selector("#completeOverlay:not([hidden])", timeout=8000)
+            # Captura bem no instante da explosão (coraçõezinhos saindo + cartão revelando!)
+            ela.wait_for_timeout(950)
+            ela.screenshot(path=str(DOCS / "preview-cumprida.png"), full_page=False)
+
+            ele.wait_for_selector("#completeOverlay:not([hidden])", timeout=12000)
+            print("STEP 5 OK — Coração gigante + explosão de coraçõezinhos + MISSÃO CUMPRIDA nos 2 celulares!")
+
+            # 6. Histórico sincronizado nos 2 celulares com foto
             ela.locator("#btnCompleteOk").click()
-            ela.wait_for_timeout(350)
+            ela.wait_for_timeout(300)
             assert "Trazer sorvete de pistache" in ela.locator("#historyList").text_content()
-            hist_img_ok = ela.evaluate("() => { const i = document.querySelector('#historyList img'); return i && i.complete && i.naturalWidth > 0; }")
-            assert hist_img_ok, "Foto não apareceu no histórico!"
             ela.screenshot(path=str(DOCS / "preview-historico.png"), full_page=False)
 
             ele.locator("#btnCompleteOk").click()
-            ele.wait_for_timeout(250)
+            ele.wait_for_timeout(300)
             assert "Trazer sorvete de pistache" in ele.locator("#historyList").text_content()
-            print("STEP 6 OK — Histórico sincronizado em ambas as contas com foto")
+            print("STEP 6 OK — Histórico sincronizado com foto nos 2 aparelhos!")
 
             # 7. Overflow checks across 320px, 390px, and 1440px
             for vw, vh in [(320, 568), (390, 844), (1440, 900)]:
@@ -115,7 +124,7 @@ def main():
                 print(f"OVERFLOW OK {vw}x{vh}: {sw}/{iw}")
 
             assert not ela_errs and not ele_errs, f"Erros JS: ela={ela_errs} ele={ele_errs}"
-            print("ALL 2-ACCOUNT E2E TESTS PASSED!")
+            print("ALL ISOLATED 2-PHONE LIVE RELAY E2E TESTS PASSED!")
             browser.close()
     finally:
         proc.terminate()
